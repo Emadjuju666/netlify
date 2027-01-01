@@ -1,0 +1,110 @@
+// TopIdeas Gemini US Proxy — Netlify Function v2 (runs in AWS us-east-1 USA)
+const CORS_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, x-goog-api-key',
+  'Cache-Control': 'no-store'
+};
+
+function jsonRes(obj, status = 200) {
+  return new Response(JSON.stringify(obj), {
+    status,
+    headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8' }
+  });
+}
+
+export default async (req) => {
+  const region = process.env.AWS_REGION || process.env.NETLIFY_REGION || 'us-east-1';
+
+  if (req.method === 'OPTIONS') {
+    return new Response('', { status: 204, headers: CORS_HEADERS });
+  }
+
+  if (req.method === 'GET') {
+    return jsonRes({
+      ok: true,
+      service: 'TopIdeas Gemini US Proxy',
+      region,
+      ts: Date.now()
+    });
+  }
+
+  if (req.method !== 'POST') {
+    return jsonRes({ error: { message: 'Method not allowed' } }, 405);
+  }
+
+  let body;
+  try {
+    body = await req.json();
+  } catch (_) {
+    return jsonRes({ error: { message: 'Invalid JSON request body' } }, 400);
+  }
+
+  const apiKey = String(body.apiKey || req.headers.get('x-goog-api-key') || '').trim();
+  const action = String(body.action || 'generate').trim();
+  const model  = String(body.model || 'gemini-2.5-flash').trim().replace(/^models\//i, '');
+
+  if (!apiKey) {
+    return jsonRes({ error: { message: 'Missing Gemini API key' } }, 400);
+  }
+
+  const isAq = /^AQ\./i.test(apiKey);
+
+  // Action 1: List active models available for this key
+  if (action === 'list_models') {
+    try {
+      const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=100', {
+        method: 'GET',
+        headers: { 'x-goog-api-key': apiKey }
+      });
+      const data = await r.json().catch(() => null);
+      if (!r.ok) {
+        return jsonRes({ ok: false, region, status: r.status, error: data?.error || { message: `HTTP ${r.status}` } }, r.status);
+      }
+      const models = (data?.models || [])
+        .filter(m => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+        .map(m => String(m.name || '').replace(/^models\//, ''))
+        .filter(n => n.startsWith('gemini-'));
+      return jsonRes({ ok: true, region, models });
+    } catch (err) {
+      return jsonRes({ ok: false, region, error: { message: String(err?.message || 'Upstream fetch error') } }, 502);
+    }
+  }
+
+  // Action 2: Forward generateContent request to Google API from US region
+  const payload = body.payload || {};
+  const callUpstream = async (url, useHeader) => {
+    const headers = { 'Content-Type': 'application/json' };
+    if (useHeader) headers['x-goog-api-key'] = apiKey;
+    const r = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload)
+    });
+    const text = await r.text();
+    let dec = null;
+    try { dec = JSON.parse(text); } catch (_) { dec = { error: { message: text.slice(0, 300) || `HTTP ${r.status}` } }; }
+    return { ok: r.ok, status: r.status, dec };
+  };
+
+  try {
+    let res = await callUpstream(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+      true
+    );
+
+    // Fallback for AQ. keys if Vertex Express endpoint is needed
+    if (!res.ok && isAq && [400, 401, 403, 404].includes(res.status)) {
+      const r2 = await callUpstream(
+        `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        false
+      );
+      if (r2.ok) res = r2;
+    }
+
+    const out = (res.dec && typeof res.dec === 'object') ? { ...res.dec, _proxyRegion: region, _usedModel: model } : { _proxyRegion: region };
+    return jsonRes(out, res.status);
+  } catch (err) {
+    return jsonRes({ error: { message: 'Proxy upstream error: ' + String(err?.message || err) }, _proxyRegion: region }, 502);
+  }
+};
