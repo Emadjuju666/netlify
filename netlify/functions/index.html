@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TopIdeas Gemini US Proxy</title>
+<style>
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#071022;color:#f1f5f9;font-family:Tahoma,sans-serif;padding:20px}
+  .box{max-width:520px;width:100%;background:#0f1d38;border:1.5px solid rgba(56,189,248,.45);border-radius:18px;padding:22px;text-align:center}
+  h2{margin:0 0 8px;color:#fde047;font-size:18px}
+  .st{margin:14px 0;padding:10px 12px;border-radius:12px;background:#081224;border:1px solid rgba(148,163,184,.3);font-size:13px;line-height:1.8}
+  code{background:#172a4f;padding:2px 6px;border-radius:6px;color:#7dd3fc;direction:ltr;display:inline-block}
+</style>
+</head>
+<body>
+  <div class="box">
+    <h2>🇺🇸 پروکسی اختصاصی جمینای TopIdeas</h2>
+    <div class="st" id="st">⏳ در حال بررسی وضعیت سرور Netlify…</div>
+    <div style="font-size:12px;color:#94a3b8;line-height:1.8">
+      آدرس زیر را در بخش <b>🤖 هوش مصنوعی ← آدرس پروکسی آمریکایی Netlify</b> سامانه TopIdeas کپی کنید:<br>
+      <code id="epUrl">...</code>
+    </div>
+  </div>
+<script>
+const ep = location.origin + '/.netlify/functions/gemini';
+document.getElementById('epUrl').textContent = ep;
+fetch(ep).then(r => r.json()).then(d => {
+  if (d && d.ok) {
+    document.getElementById('st').innerHTML = `✅ <b>پروکسی کاملاً فعال است!</b><br>منطقهٔ سرور: <code>${d.region}</code> (آمریکا)`;
+    document.getElementById('st').style.borderColor = '#34d399';
+  } else {
+    document.getElementById('st').textContent = '⚠️ پاسخ غیرمنتظره از Function دریافت شد.';
+  }
+}).catch(() => {
+  document.getElementById('st').innerHTML = '❌ <b>Function فعال نشده!</b><br>مطمئن شوید این مخزن را از طریق GitHub به Netlify متصل کرده‌اید (آپلود دستی Drag & Drop از Netlify Functions پشتیبانی نمی‌کند).';
+  document.getElementById('st').style.borderColor = '#f87171';
+});
+</script>
+</body>
+</html>
