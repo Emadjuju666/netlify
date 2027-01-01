@@ -1,8 +1,9 @@
-// TopIdeas Gemini US Proxy — Netlify Function v2 (runs in AWS us-east-1 USA)
+// TopIdeas Gemini US Proxy v2 — Netlify Function (Fixed CORS Preflight 204 null body)
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, x-goog-api-key',
+  'Access-Control-Max-Age': '86400',
   'Cache-Control': 'no-store'
 };
 
@@ -17,12 +18,13 @@ export default async (req) => {
   const region = process.env.AWS_REGION || process.env.NETLIFY_REGION || 'us-east-1';
 
   if (req.method === 'OPTIONS') {
-    return new Response('', { status: 204, headers: CORS_HEADERS });
+    return new Response(null, { status: 204, headers: CORS_HEADERS });
   }
 
   if (req.method === 'GET') {
     return jsonRes({
       ok: true,
+      ver: 2,
       service: 'TopIdeas Gemini US Proxy',
       region,
       ts: Date.now()
@@ -35,7 +37,8 @@ export default async (req) => {
 
   let body;
   try {
-    body = await req.json();
+    const rawTxt = await req.text();
+    body = JSON.parse(rawTxt);
   } catch (_) {
     return jsonRes({ error: { message: 'Invalid JSON request body' } }, 400);
   }
@@ -93,7 +96,6 @@ export default async (req) => {
       true
     );
 
-    // Fallback for AQ. keys if Vertex Express endpoint is needed
     if (!res.ok && isAq && [400, 401, 403, 404].includes(res.status)) {
       const r2 = await callUpstream(
         `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
